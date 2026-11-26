@@ -147,10 +147,12 @@ export default function AcompanhamentoAcoes() {
     if (alvo) setDataSel(alvo);
   }
 
-  // ── Fechamento na data escolhida ───────────────────────────────────────────
-  const linhasDia = useMemo(() => ativos.map(ativo => {
+  // ── Fechamento numa data ───────────────────────────────────────────────────
+  // Lucro/prejuízo da posição na data = (fechamento − preço médio) × quantidade
+  // que você tinha ali. É o "saldo" da carteira naquele dia, não do dia só.
+  const calcularLinhas = (alvo: string) => ativos.map(ativo => {
     const pontos = historicos[ativo.ticker] ?? [];
-    const i = indicePregaoAte(pontos, data);
+    const i = indicePregaoAte(pontos, alvo);
     const ponto = i >= 0 ? pontos[i] : null;
     const anterior = i >= 1 ? pontos[i - 1] : null;
     const ultimo = pontos[pontos.length - 1] ?? null;
@@ -162,18 +164,30 @@ export default function AcompanhamentoAcoes() {
     return {
       ativo, ponto, anterior, ultimo, ...pos, variacaoDia, resultadoDia, rentNaData, ateHoje,
       valor: ponto ? pos.qtd * ponto.fechamento : 0,
-      // Quanto essas mesmas cotas renderam da data até hoje (sem misturar aportes novos).
-      ganhoAteHoje: ponto && ultimo ? pos.qtd * (ultimo.fechamento - ponto.fechamento) : 0,
+      investido: pos.qtd * pos.pm,
+      lucro: ponto ? pos.qtd * (ponto.fechamento - pos.pm) : 0,
     };
-  }), [ativos, lotes, vendas, historicos, data]);
+  });
 
-  const comPosicao = linhasDia.filter(l => l.ponto && l.qtd > 0);
-  const valorNaData = comPosicao.reduce((s, l) => s + l.valor, 0);
-  const resultadoDiaTotal = comPosicao.reduce((s, l) => s + l.resultadoDia, 0);
-  const baseDia = valorNaData - resultadoDiaTotal;
-  const variacaoDiaCarteira = baseDia > 0 ? (resultadoDiaTotal / baseDia) * 100 : 0;
-  const ganhoAteHojeTotal = comPosicao.reduce((s, l) => s + l.ganhoAteHoje, 0);
-  const variacaoAteHoje = valorNaData > 0 ? (ganhoAteHojeTotal / valorNaData) * 100 : 0;
+  function totais(linhas: ReturnType<typeof calcularLinhas>) {
+    const com = linhas.filter(l => l.ponto && l.qtd > 0);
+    const valor = com.reduce((s, l) => s + l.valor, 0);
+    const investido = com.reduce((s, l) => s + l.investido, 0);
+    const lucro = com.reduce((s, l) => s + l.lucro, 0);
+    const resultadoDia = com.reduce((s, l) => s + l.resultadoDia, 0);
+    const baseDia = valor - resultadoDia;
+    return {
+      com, valor, investido, lucro, resultadoDia,
+      lucroPct: investido > 0 ? (lucro / investido) * 100 : 0,
+      resultadoDiaPct: baseDia > 0 ? (resultadoDia / baseDia) * 100 : 0,
+    };
+  }
+
+  const linhasDia = useMemo(() => calcularLinhas(data), [ativos, lotes, vendas, historicos, data]);
+  const naData = totais(linhasDia);
+  const hoje = useMemo(() => totais(calcularLinhas(ultimoPregao)), [ativos, lotes, vendas, historicos, ultimoPregao]);
+  const comPosicao = naData.com;
+  const ehHoje = data >= ultimoPregao;
 
   const pregaoMostrado = comPosicao[0]?.ponto?.data ?? linhasDia.find(l => l.ponto)?.ponto?.data ?? null;
   const semPregaoNoDia = pregaoMostrado != null && pregaoMostrado !== data;
@@ -292,25 +306,34 @@ export default function AcompanhamentoAcoes() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 p-5">
               <div className="bg-slate-50 rounded-xl p-4">
                 <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Carteira na data</div>
-                <div className="text-xl font-black text-slate-800 privado">{fmt(valorNaData)}</div>
+                <div className="text-xl font-black text-slate-800 privado">{fmt(naData.valor)}</div>
+                <div className="text-[11px] text-slate-400 privado">investido {fmt(naData.investido)}</div>
               </div>
-              <div className={`rounded-xl p-4 ${resultadoDiaTotal >= 0 ? "bg-emerald-50" : "bg-rose-50"}`}>
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Resultado do dia</div>
-                <div className={`text-xl font-black privado ${corValor(resultadoDiaTotal)}`}>{resultadoDiaTotal >= 0 ? "+" : ""}{fmt(resultadoDiaTotal)}</div>
-                <div className={`text-xs font-bold ${corValor(variacaoDiaCarteira)}`}>{fmtPct(variacaoDiaCarteira)}</div>
-              </div>
-              <div className="bg-slate-50 rounded-xl p-4">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Dessas cotas até hoje</div>
-                <div className={`text-xl font-black privado ${corValor(ganhoAteHojeTotal)}`}>{ganhoAteHojeTotal >= 0 ? "+" : ""}{fmt(ganhoAteHojeTotal)}</div>
-                <div className={`text-xs font-bold ${corValor(variacaoAteHoje)}`}>{fmtPct(variacaoAteHoje)}</div>
-              </div>
-              <div className="bg-slate-50 rounded-xl p-4">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Altas × baixas no dia</div>
-                <div className="text-xl font-black text-slate-800">
-                  <span className="text-emerald-600">{comPosicao.filter(l => (l.variacaoDia ?? 0) > 0).length}</span>
-                  <span className="text-slate-300"> × </span>
-                  <span className="text-rose-600">{comPosicao.filter(l => (l.variacaoDia ?? 0) < 0).length}</span>
+              <div className={`rounded-xl p-4 ${naData.lucro >= 0 ? "bg-emerald-50" : "bg-rose-50"}`}>
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  {naData.lucro >= 0 ? "Lucro" : "Prejuízo"} em {fmtData(pregaoMostrado ?? data)}
                 </div>
+                <div className={`text-xl font-black privado ${corValor(naData.lucro)}`}>{naData.lucro >= 0 ? "+" : ""}{fmt(naData.lucro)}</div>
+                <div className={`text-xs font-bold ${corValor(naData.lucroPct)}`}>{fmtPct(naData.lucroPct)} sobre o investido</div>
+              </div>
+              <div className="bg-slate-50 rounded-xl p-4">
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Só nesse dia</div>
+                <div className={`text-xl font-black privado ${corValor(naData.resultadoDia)}`}>{naData.resultadoDia >= 0 ? "+" : ""}{fmt(naData.resultadoDia)}</div>
+                <div className={`text-xs font-bold ${corValor(naData.resultadoDiaPct)}`}>
+                  {fmtPct(naData.resultadoDiaPct)} · {comPosicao.filter(l => (l.variacaoDia ?? 0) > 0).length} subiram, {comPosicao.filter(l => (l.variacaoDia ?? 0) < 0).length} caíram
+                </div>
+              </div>
+              <div className={`rounded-xl p-4 border-2 ${hoje.lucro >= 0 ? "border-emerald-200" : "border-rose-200"}`}>
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  {hoje.lucro >= 0 ? "Lucro" : "Prejuízo"} hoje ({fmtData(ultimoPregao)})
+                </div>
+                <div className={`text-xl font-black privado ${corValor(hoje.lucro)}`}>{hoje.lucro >= 0 ? "+" : ""}{fmt(hoje.lucro)}</div>
+                <div className={`text-xs font-bold ${corValor(hoje.lucroPct)}`}>{fmtPct(hoje.lucroPct)} sobre {fmt(hoje.investido)}</div>
+                {!ehHoje && (
+                  <div className={`text-[11px] font-bold mt-1 privado ${corValor(hoje.lucro - naData.lucro)}`}>
+                    {hoje.lucro - naData.lucro >= 0 ? "melhorou " : "piorou "}{fmt(Math.abs(hoje.lucro - naData.lucro))} desde {fmtData(pregaoMostrado ?? data)}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -324,7 +347,7 @@ export default function AcompanhamentoAcoes() {
                     <th className="text-right px-4 py-3">Qtd na data</th>
                     <th className="text-right px-4 py-3">Valor</th>
                     <th className="text-right px-4 py-3">Resultado do dia</th>
-                    <th className="text-right px-4 py-3">Rent. na data</th>
+                    <th className="text-right px-4 py-3">Lucro/Prej. na data</th>
                     <th className="text-right px-5 py-3">Até hoje</th>
                   </tr>
                 </thead>
@@ -351,8 +374,13 @@ export default function AcompanhamentoAcoes() {
                       <td className={`px-4 py-3 text-right font-bold privado ${l.qtd > 0 && l.anterior ? corValor(l.resultadoDia) : "text-slate-300"}`}>
                         {l.qtd > 0 && l.anterior ? `${l.resultadoDia >= 0 ? "+" : ""}${fmt(l.resultadoDia)}` : "—"}
                       </td>
-                      <td className={`px-4 py-3 text-right font-bold ${l.qtd > 0 && l.rentNaData != null ? corValor(l.rentNaData) : "text-slate-300"}`}>
-                        {l.qtd > 0 && l.rentNaData != null ? fmtPct(l.rentNaData) : "—"}
+                      <td className={`px-4 py-3 text-right font-bold ${l.qtd > 0 && l.rentNaData != null ? corValor(l.lucro) : "text-slate-300"}`}>
+                        {l.qtd > 0 && l.rentNaData != null ? (
+                          <>
+                            <div className="privado">{l.lucro >= 0 ? "+" : ""}{fmt(l.lucro)}</div>
+                            <div className="text-[10px]">{fmtPct(l.rentNaData)} · médio {fmt(l.pm)}</div>
+                          </>
+                        ) : "—"}
                       </td>
                       <td className={`px-5 py-3 text-right font-bold ${l.ateHoje == null ? "text-slate-300" : corValor(l.ateHoje)}`}>
                         {l.ateHoje == null ? "—" : fmtPct(l.ateHoje)}
@@ -360,10 +388,23 @@ export default function AcompanhamentoAcoes() {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-100 font-black text-slate-800">
+                    <td className="px-5 py-3 text-[10px] uppercase tracking-wider text-slate-400">Total</td>
+                    <td colSpan={3}></td>
+                    <td className="px-4 py-3 text-right privado">{fmt(naData.valor)}</td>
+                    <td className={`px-4 py-3 text-right privado ${corValor(naData.resultadoDia)}`}>{naData.resultadoDia >= 0 ? "+" : ""}{fmt(naData.resultadoDia)}</td>
+                    <td className={`px-4 py-3 text-right privado ${corValor(naData.lucro)}`}>
+                      {naData.lucro >= 0 ? "+" : ""}{fmt(naData.lucro)}
+                      <div className="text-[10px]">{fmtPct(naData.lucroPct)}</div>
+                    </td>
+                    <td></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
             <p className="px-5 py-3 text-[10px] text-slate-400">
-              Quantidade na data = compras (aportes) até ali menos vendas até ali. "Rent. na data" compara com o preço médio daquele dia; "Até hoje" é a variação do preço desde a data.
+              Lucro/prejuízo na data = (fechamento − preço médio) × quantidade que você tinha naquele dia — é o saldo da posição, não só a variação do dia. Quantidade = compras (aportes) até a data menos vendas até a data; vendas já realizadas não entram. "Até hoje" é a variação do preço desde a data.
             </p>
           </div>
 
