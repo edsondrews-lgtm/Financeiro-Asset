@@ -14,13 +14,18 @@ export interface CotacaoBrapi {
 
 export async function buscarCotacoesBrapi(tickers: string[]): Promise<Record<string, CotacaoBrapi>> {
   if (tickers.length === 0) return {};
-  // Uma requisição por ticker (múltiplos tickers causam 400 na brapi)
-  const respostas = await Promise.all(
-    tickers.map(t => fetch(`https://brapi.dev/api/quote/${t}?token=${BRAPI_TOKEN}`).then(r => r.json()))
-  );
+  // Uma requisição por ticker (múltiplos tickers causam 400 na brapi) e uma de
+  // cada vez: o plano grátis devolve 429 pra requisições simultâneas, e era
+  // isso que fazia a maioria das cotações aparecer como "erro".
   const cotacoes: Record<string, CotacaoBrapi> = {};
-  respostas.forEach((json: any) => {
+  for (const t of tickers) {
+    let r = await fetch(`https://brapi.dev/api/quote/${t}?token=${BRAPI_TOKEN}`);
+    if (r.status === 429) {
+      await new Promise(ok => setTimeout(ok, 600));
+      r = await fetch(`https://brapi.dev/api/quote/${t}?token=${BRAPI_TOKEN}`);
+    }
+    const json: any = await r.json().catch(() => ({}));
     if (json.results) json.results.forEach((c: any) => { cotacoes[c.symbol] = c; });
-  });
+  }
   return cotacoes;
 }

@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
+import { processarHistorico } from "./api/historico";
 
 const rawPort = process.env.PORT;
 const port = rawPort ? Number(rawPort) : 3000;
@@ -15,6 +16,20 @@ export default defineConfig({
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),
+    // Em produção /api/historico é a função do Vercel (api/historico.ts);
+    // aqui a mesma lógica responde no servidor de dev.
+    {
+      name: "api-historico-dev",
+      configureServer(server) {
+        server.middlewares.use("/api/historico", async (req, res) => {
+          const params = new URL(req.url ?? "", "http://localhost").searchParams;
+          const { status, body } = await processarHistorico(params.get("ticker"), params.get("inicio"));
+          res.statusCode = status;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(body));
+        });
+      },
+    },
     ...(process.env.NODE_ENV !== "production" &&
     process.env.REPL_ID !== undefined
       ? [

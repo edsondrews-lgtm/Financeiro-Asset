@@ -10,6 +10,7 @@ import Apartamento from "./views/Apartamento";
 import PasswordGate from "./components/PasswordGate";
 import TrocarSenhaMenu from "./components/TrocarSenhaMenu";
 import CarteiraInvestimentos from "./views/CarteiraInvestimentos";
+import AcompanhamentoAcoes from "./views/AcompanhamentoAcoes";
 import Consorcios from "./views/Consorcios";
 import Caixinhas from "./views/Caixinhas";
 import PrevidenciaPainel from "./views/PrevidenciaPainel";
@@ -27,7 +28,7 @@ import {
   Shield, TrendingUp, CreditCard,
   BedDouble, Trees, BarChart2, Briefcase, Coins,
   Moon, Sun, Eye, EyeOff, Menu, X,
-  LayoutDashboard, LogOut, Send, Landmark, ListChecks, Tv,
+  LayoutDashboard, LogOut, Send, Landmark, ListChecks, Tv, Activity,
 } from "lucide-react";
 
 export default function App() {
@@ -116,6 +117,7 @@ export default function App() {
 
   const subItensInvestimento = [
     { id: "acoes",       label: "Ações",       icon: <PieChart size={13}/> },
+    { id: "acompanhamento", label: "Acompanhamento", icon: <Activity size={13}/> },
     { id: "consorcios",  label: "Consórcio",   icon: <FileText size={13}/> },
     { id: "caixinhas",   label: "Caixinhas",   icon: <PiggyBank size={13}/> },
     { id: "previdencia", label: "Previdência", icon: <Shield size={13}/> },
@@ -340,6 +342,7 @@ export default function App() {
           {abaAtiva === "pessoal" && subAbaPessoal === "bancos"     && <ExtratosBancarios />}
           {abaAtiva === "pessoal" && subAbaPessoal === "telegram"   && <TelegramGastos />}
           {abaAtiva === "investimentos" && subAbaInvestimento === "acoes"       && <CarteiraInvestimentos />}
+          {abaAtiva === "investimentos" && subAbaInvestimento === "acompanhamento" && <AcompanhamentoAcoes />}
           {abaAtiva === "investimentos" && subAbaInvestimento === "consorcios"  && <Consorcios />}
           {abaAtiva === "investimentos" && subAbaInvestimento === "caixinhas"   && <Caixinhas onTotalCalculado={painel.setTotalCaixinhas} />}
           {abaAtiva === "investimentos" && subAbaInvestimento === "previdencia" && <PrevidenciaPainel />}
