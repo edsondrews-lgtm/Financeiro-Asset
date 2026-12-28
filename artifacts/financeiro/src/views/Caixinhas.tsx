@@ -9,6 +9,8 @@
     type CdiMap,
     buscarHistoricoCDI, diasCorridos, calcularJurosCompostos,
   } from '../lib/cdi'
+  import { dataLocalISO } from '../lib/consorcioSaldo'
+  import { CardAplicacao, FormAplicacao } from '../components/AplicacaoCDI'
 
   // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -20,6 +22,8 @@
     prazo: string | null
     descricao: string | null
     taxa_rendimento_mensal: number
+    percentual_cdi?: number | null
+    vencimento?: string | null
     created_at: string
   }
 
@@ -713,6 +717,7 @@
     const [caixinhas, setCaixinhas] = useState<Caixinha[]>([])
     const [todosAportes, setTodosAportes] = useState<Aporte[]>([])
     const [mostrarForm, setMostrarForm] = useState(false)
+    const [mostrarFormAplicacao, setMostrarFormAplicacao] = useState(false)
     const [carregando, setCarregando] = useState(true)
 
     const [cdiMap, setCdiMap]       = useState<CdiMap>(new Map())
@@ -754,13 +759,14 @@
     const taxaRef = cdiUltimo > 0 ? cdiUltimo : 0.0325
     const DIAS_UTEIS_MES = 21
     const totalRendimentoMensal = caixinhas.reduce((acc, c) => {
-      const iD = taxaRef / 100
+      if (c.vencimento && c.vencimento <= dataLocalISO()) return acc
+      const iD = (taxaRef / 100) * (Number(c.percentual_cdi ?? 100) / 100)
       return acc + c.valor_atual * (Math.pow(1 + iD, DIAS_UTEIS_MES) - 1)
     }, 0)
 
     const { totalDepositadoGlobal, totalRendimentoReal } = caixinhas.reduce((acc, c) => {
       const ap = todosAportes.filter(a => a.caixinha_id === c.id)
-      const r  = calcularJurosCompostos(ap, taxaRef, cdiMap)
+      const r  = calcularJurosCompostos(ap, taxaRef, cdiMap, Number(c.percentual_cdi ?? 100), c.vencimento ?? null)
       return {
         totalDepositadoGlobal: acc.totalDepositadoGlobal + r.totalDepositado,
         totalRendimentoReal:   acc.totalRendimentoReal   + r.totalRendimento,
@@ -787,7 +793,7 @@
               <p className="text-slate-500 text-sm">Metas de poupança com rendimento automático</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border
               ${cdiStatus === 'ok'         ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
               : cdiStatus === 'erro'       ? 'bg-rose-50 border-rose-200 text-rose-500'
@@ -802,7 +808,11 @@
               : cdiStatus === 'carregando'? 'Buscando CDI…'
               :                            'CDI'}
             </div>
-            <button onClick={() => setMostrarForm(v => !v)}
+            <button onClick={() => { setMostrarFormAplicacao(v => !v); setMostrarForm(false) }}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-sm">
+              {mostrarFormAplicacao ? <><X size={13} /> Fechar</> : <><Plus size={13} /> Nova aplicação (LCI/LCA)</>}
+            </button>
+            <button onClick={() => { setMostrarForm(v => !v); setMostrarFormAplicacao(false) }}
               className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-sm">
               {mostrarForm ? <><X size={13} /> Fechar</> : <><Plus size={13} /> Nova caixinha</>}
             </button>
@@ -856,6 +866,12 @@
           <FormNovaCaixinha onSalvo={() => { setMostrarForm(false); carregar() }} onFechar={() => setMostrarForm(false)} />
         )}
 
+        {mostrarFormAplicacao && (
+          <div className="bg-white border border-slate-100 rounded-2xl shadow-sm p-6">
+            <FormAplicacao onSalvo={() => { setMostrarFormAplicacao(false); carregar() }} onFechar={() => setMostrarFormAplicacao(false)} />
+          </div>
+        )}
+
         {carregando ? (
           <div className="text-center py-16 text-slate-400 text-sm">Carregando...</div>
         ) : caixinhas.length === 0 ? (
@@ -866,7 +882,17 @@
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {caixinhas.map(c => (
+            {caixinhas.map(c => c.vencimento ? (
+              <CardAplicacao
+                key={c.id}
+                aplicacao={{ ...c, vencimento: c.vencimento, percentual_cdi: Number(c.percentual_cdi ?? 100) }}
+                aportes={todosAportes.filter(a => a.caixinha_id === c.id)}
+                cdiMap={cdiMap}
+                taxaFallback={taxaRef}
+                carregandoCdi={cdiStatus === 'carregando'}
+                onAtualizar={carregar}
+              />
+            ) : (
               <CardCaixinha
                 key={c.id}
                 caixinha={c}

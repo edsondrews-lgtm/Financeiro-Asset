@@ -88,6 +88,8 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
         setListaCaixinhas(lista);
         const total = lista.reduce((s: number, c: { valor_atual: number }) => s + c.valor_atual, 0);
         setTotalCaixinhas(total);
+        // Mostra já o valor aplicado e, assim que o CDI chega, soma o rendimento.
+        atualizarCaixinhasComRendimento();
       }
       // ── previdência ──
       if (rPrevRend.data && rPrevRend.data[0]) {
@@ -167,7 +169,7 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
   async function atualizarCaixinhasComRendimento() {
     try {
       const [{ data: cx }, { data: ap }] = await Promise.all([
-        supabase.from("caixinhas").select("id,nome,valor_atual"),
+        supabase.from("caixinhas").select("*").order("created_at", { ascending: true }),
         supabase.from("caixinhas_aportes").select("caixinha_id,valor_adicionado,data_aporte"),
       ]);
       const caixinhasList = cx || [];
@@ -184,15 +186,16 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
       const ultimoCDI = [...cdiMap.entries()].sort(([a], [b]) => b.localeCompare(a))[0];
       const taxaRef = ultimoCDI ? ultimoCDI[1] : 0.0325;
 
-      let totalGeral = 0;
-      for (const c of caixinhasList) {
+      const lista = caixinhasList.map((c: any) => {
         const aportesDaCaixinha = aportesList.filter((a: any) => a.caixinha_id === c.id);
-        const { totalDepositado, totalRendimento } = calcularJurosCompostos(aportesDaCaixinha, taxaRef, cdiMap);
+        const { totalDepositado, totalRendimento } = calcularJurosCompostos(
+          aportesDaCaixinha, taxaRef, cdiMap, Number(c.percentual_cdi ?? 100), c.vencimento ?? null,
+        );
         const total = totalDepositado + totalRendimento;
-        totalGeral += total > 0 ? total : Number(c.valor_atual);
-      }
-      setTotalCaixinhas(totalGeral);
-      setListaCaixinhas(caixinhasList.map((c: any) => ({ nome: c.nome, valor_atual: Number(c.valor_atual) })));
+        return { nome: c.nome, valor_atual: total > 0 ? total : Number(c.valor_atual) };
+      });
+      setListaCaixinhas(lista);
+      setTotalCaixinhas(lista.reduce((s: number, c: { valor_atual: number }) => s + c.valor_atual, 0));
     } catch (e) { console.error(e); }
   }
 
