@@ -32,6 +32,7 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
   // Imóvel
   const [imovelPago,            setImovelPago]            = useState(0);
   const [casaPago,              setCasaPago]              = useState(0);
+  const [casaArquivada,         setCasaArquivada]         = useState(false);
   const [imovelAtualizado,      setImovelAtualizado]      = useState(0);
   const [proximaParcelaImovel,  setProximaParcelaImovel]  = useState<{ valor: number; dias: number } | null>(null);
   const [escrituraPaga,         setEscriturapaga]         = useState(0);
@@ -47,7 +48,7 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
         rParcela,
         rCub, rParcelasImovel, rReforcos, rImovel, rCasaResumo,
         rPrevRend, rPrevAportes, rAcoes, rFGTS, rBens,
-        rCaixinhas, rAliquotas,
+        rCaixinhas, rAliquotas, rCasa,
       ] = await Promise.all([
         supabase.from("empresa_notas_fiscais").select("valor,data_emissao"),
         supabase.from("empresa_despesas").select("valor,periodicidade,data_vencimento"),
@@ -68,6 +69,7 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
         supabase.from("bens").select("valor_estimado"),
         supabase.from("caixinhas").select("nome,valor_atual").order("created_at", { ascending: true }),
         supabase.from("empresa_aliquotas").select("mes_ano,aliquota"),
+        supabase.from("casa").select("arquivada_em").limit(1).maybeSingle(),
       ]);
 
       if (rNotas.data)      setNotas(rNotas.data);
@@ -116,7 +118,10 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
 
       // Mesma fonte que a tela da Casa usa (view casa_resumo) — evita
       // recalcular com uma lógica diferente e destoar do valor mostrado lá.
-      setCasaPago(Number(rCasaResumo.data?.total_pago) || 0);
+      // Casa arquivada (vendida) sai do painel e do patrimônio.
+      const arquivada = !!rCasa.data?.arquivada_em;
+      setCasaArquivada(arquivada);
+      setCasaPago(arquivada ? 0 : Number(rCasaResumo.data?.total_pago) || 0);
 
       const reforcos       = rReforcos.data || [];
       const parcelasImovel = rParcelasImovel.data || [];
@@ -252,7 +257,7 @@ export function usePainelGeral(mesDash: string, anoDash: string) {
     loading,
     notas, proximaParcela, aportesPrev,
     totalCaixinhas, setTotalCaixinhas, listaCaixinhas,
-    imovelPago, casaPago, saldoPrevidencia, totalAcoes, saldoFGTS, totalBens,
+    imovelPago, casaPago, casaArquivada, saldoPrevidencia, totalAcoes, saldoFGTS, totalBens,
     faturamentoMes, impostoMes, custosMes, lucroEmpresaMes, faturamentoAno,
     entradasDoMes, totalEntradasMes, saidasDoMes, totalSaidasMes, saldoMes,
     patrimonioTotal,

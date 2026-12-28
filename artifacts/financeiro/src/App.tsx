@@ -112,7 +112,7 @@ export default function App() {
 
   const subItensImovel = [
     { id: "apartamento", label: "Apartamento 810",     icon: <BedDouble size={13}/> },
-    { id: "casa",        label: "Casa Jardim Mirante", icon: <Trees size={13}/> },
+    { id: "casa",        label: painel.casaArquivada ? "Casa Jardim Mirante (arquivada)" : "Casa Jardim Mirante", icon: <Trees size={13}/> },
   ];
 
   const subItensInvestimento = [
@@ -333,7 +333,7 @@ export default function App() {
           {abaAtiva === "gestor"  && <GestorIPTV />}
           {abaAtiva === "bens"    && <Bens />}
           {abaAtiva === "imoveis" && subAbaImovel === "apartamento" && <Apartamento />}
-          {abaAtiva === "imoveis" && subAbaImovel === "casa"        && <CasaJardimMirante />}
+          {abaAtiva === "imoveis" && subAbaImovel === "casa"        && <CasaJardimMirante onArquivamentoMudou={painel.recarregar} />}
           {abaAtiva === "pessoal" && subAbaPessoal === "resumo"     && <ResumoPessoal />}
           {abaAtiva === "pessoal" && subAbaPessoal === "entradas"   && <EntradasPessoais />}
           {abaAtiva === "pessoal" && subAbaPessoal === "saidas"     && <SaidasPainel />}

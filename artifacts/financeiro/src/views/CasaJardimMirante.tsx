@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import {
   Home, Plus, X, Trash2, Edit2, Check,
   TrendingUp, Calendar, RefreshCw, ChevronDown, ChevronUp,
-  DollarSign, BarChart3, Target, ArrowRight,
+  DollarSign, BarChart3, Target, ArrowRight, Archive, ArchiveRestore,
 } from 'lucide-react'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -18,6 +18,7 @@ interface Casa {
   valor_restante: number
   total_aportes: number
   progresso_pct: number
+  arquivada_em?: string | null
 }
 
 interface Aporte {
@@ -231,7 +232,7 @@ function ModalEditarCasa({ casa, onFechar, onSalvo }: {
 
 // ─── Componente Principal ─────────────────────────────────────────────────────
 
-export default function CasaJardimMirante() {
+export default function CasaJardimMirante({ onArquivamentoMudou }: { onArquivamentoMudou?: () => void }) {
   const [casa, setCasa] = useState<Casa | null>(null)
   const [aportes, setAportes] = useState<Aporte[]>([])
   const [carregando, setCarregando] = useState(true)
@@ -240,6 +241,8 @@ export default function CasaJardimMirante() {
   const [aporteEditando, setAporteEditando] = useState<Aporte | null>(null)
   const [modalCasa, setModalCasa] = useState(false)
   const [excluindo, setExcluindo] = useState<string | null>(null)
+  const [arquivando, setArquivando] = useState(false)
+  const [erroArquivar, setErroArquivar] = useState<string | null>(null)
 
   const [filtroTipo, setFiltroTipo] = useState<'todos' | 'entrada' | 'aporte' | 'antecipacao'>('todos')
   const [paginaAtual, setPaginaAtual] = useState(1)
@@ -247,11 +250,12 @@ export default function CasaJardimMirante() {
 
   const carregar = useCallback(async () => {
     setCarregando(true)
-    const [{ data: casaData }, { data: aportesData }] = await Promise.all([
+    const [{ data: casaData }, { data: aportesData }, { data: arquivo }] = await Promise.all([
       supabase.from('casa_resumo').select('*').single(),
       supabase.from('casa_aportes').select('*').order('data_pagamento', { ascending: false }),
+      supabase.from('casa').select('arquivada_em').limit(1).maybeSingle(),
     ])
-    if (casaData) setCasa(casaData)
+    if (casaData) setCasa({ ...casaData, arquivada_em: arquivo?.arquivada_em ?? null })
     setAportes(aportesData || [])
     setCarregando(false)
   }, [])
@@ -289,6 +293,27 @@ export default function CasaJardimMirante() {
     setExcluindo(null)
   }
 
+  async function alternarArquivo(casaId: string, arquivar: boolean) {
+    if (!confirm(arquivar
+      ? 'Arquivar a casa? Ela sai do Painel Geral e do patrimônio estimado, mas continua aqui para consulta.'
+      : 'Reativar a casa? Ela volta para o Painel Geral e para o patrimônio estimado.')) return
+    setArquivando(true); setErroArquivar(null)
+    const d = new Date()
+    const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const { error } = await supabase.from('casa').update({ arquivada_em: arquivar ? hoje : null }).eq('id', casaId)
+    setArquivando(false)
+    if (error) {
+      // PGRST204: a coluna ainda não existe no banco
+      setErroArquivar(error.code === 'PGRST204'
+        ? 'Falta atualizar o banco de dados: rode a migration 021_casa_arquivada.sql no Supabase e tente de novo.'
+        : 'Erro: ' + error.message)
+      return
+    }
+    await carregar()
+    onArquivamentoMudou?.()
+  }
+
+  const arquivada = !!casa.arquivada_em
   const progresso = casa.progresso_pct
   const quitada = casa.valor_restante <= 0
 
@@ -307,6 +332,7 @@ export default function CasaJardimMirante() {
           </div>
         </div>
         <div className="flex gap-2 flex-wrap">
+          {!arquivada && <>
           <button onClick={() => { setAporteEditando(null); setModalAporte(true) }}
             className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">
             <Plus size={13} /> Novo Aporte
@@ -315,12 +341,26 @@ export default function CasaJardimMirante() {
             className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-white rounded-xl text-xs font-bold">
             <Edit2 size={13} /> Editar Valor Total
           </button>
+          </>}
+          <button onClick={() => alternarArquivo(casa.id, !arquivada)} disabled={arquivando}
+            className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold disabled:opacity-50">
+            {arquivada ? <><ArchiveRestore size={13} /> Reativar</> : <><Archive size={13} /> Arquivar casa</>}
+          </button>
           <button onClick={() => carregar()}
             className="p-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-500 rounded-xl">
             <RefreshCw size={14} />
           </button>
         </div>
       </div>
+
+      {erroArquivar && <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs">{erroArquivar}</div>}
+
+      {casa.arquivada_em && (
+        <div className="flex items-center gap-2 p-4 bg-slate-100 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold">
+          <Archive size={14} className="shrink-0" />
+          Arquivada em {fmtDate(casa.arquivada_em)}. Não conta no Painel Geral nem no patrimônio; os dados ficam aqui só para consulta.
+        </div>
+      )}
 
       {/* ── Cards de resumo ── */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
@@ -427,7 +467,7 @@ export default function CasaJardimMirante() {
                 <th className="text-left px-4 py-3">Quem Pagou</th>
                 <th className="text-left px-4 py-3">Destinatário</th>
                 <th className="text-left px-4 py-3">Observação</th>
-                <th className="text-center px-4 py-3">Ações</th>
+                {!arquivada && <th className="text-center px-4 py-3">Ações</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
@@ -439,7 +479,7 @@ export default function CasaJardimMirante() {
                   <td className="px-4 py-3 text-xs text-slate-700 font-semibold">{a.quem_pagou}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{a.destinatario}</td>
                   <td className="px-4 py-3 text-xs text-slate-400 italic max-w-xs truncate">{a.observacao || '—'}</td>
-                  <td className="px-4 py-3 text-center">
+                  {!arquivada && <td className="px-4 py-3 text-center">
                     <div className="flex items-center justify-center gap-1">
                       <button onClick={() => { setAporteEditando(a); setModalAporte(true) }}
                         className="p-1.5 text-slate-300 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors">
@@ -450,7 +490,7 @@ export default function CasaJardimMirante() {
                         <Trash2 size={12} />
                       </button>
                     </div>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -458,7 +498,7 @@ export default function CasaJardimMirante() {
               <tr>
                 <td colSpan={2} className="px-5 py-3 text-xs font-bold text-slate-500 uppercase">Total</td>
                 <td className="px-4 py-3 text-right font-black text-emerald-600">{fmt(listaFiltrada.reduce((s, a) => s + a.valor, 0))}</td>
-                <td colSpan={4} />
+                <td colSpan={arquivada ? 3 : 4} />
               </tr>
             </tfoot>
           </table>
